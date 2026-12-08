@@ -6799,7 +6799,7 @@ impl SessionManager {
     platform::parse_account_proxy(&resolved_single)
   }
 
-  #[cfg_attr(not(desktop), allow(dead_code))]
+  #[cfg_attr(not(any(desktop, target_os = "android")), allow(dead_code))]
   fn sync_bound_pool_routes(store: &AccountsStoreFile, pool_id: &str) {
     let Some(pool) = store.proxy_pools.iter().find(|p| p.id == pool_id) else {
       return;
@@ -6896,7 +6896,7 @@ impl SessionManager {
   }
 
   async fn sync_singbox_runtime(&self, app: &AppHandle) -> Result<(), String> {
-    #[cfg(desktop)]
+    #[cfg(any(desktop, target_os = "android"))]
     {
       let (pools, relay_proxy, accounts) = {
         let locked = self.inner.lock().await;
@@ -6915,7 +6915,7 @@ impl SessionManager {
         Self::sync_bound_pool_routes(&store_snapshot, &pool.id);
       }
     }
-    #[cfg(not(desktop))]
+    #[cfg(not(any(desktop, target_os = "android")))]
     let _ = app;
     Ok(())
   }
@@ -8748,7 +8748,7 @@ impl SessionManager {
       }
     }
 
-    #[cfg(desktop)]
+    #[cfg(any(desktop, target_os = "android"))]
     if has_active_sub {
       let sub_res =
         crate::singbox_sidecar::test_subscription_nodes_temp(app, &sub_nodes, bypass_tun).await?;
@@ -8771,7 +8771,7 @@ impl SessionManager {
         }
       }
     }
-    #[cfg(not(desktop))]
+    #[cfg(not(any(desktop, target_os = "android")))]
     let (_app, _bypass_tun) = (app, bypass_tun);
 
     Ok(results)

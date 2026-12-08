@@ -1347,10 +1347,10 @@ pub fn build_singbox_config_full(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  root
+  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}], "final": "android_dns", "strategy": "ipv4_only"})); } } root
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(desktop, target_os = "android", test))]
 pub fn build_singbox_test_config(
   nodes: &[&SubscriptionNode],
   clash_api_port: u16,
@@ -1407,7 +1407,7 @@ pub fn build_singbox_test_config(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  root
+  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}], "final": "android_dns", "strategy": "ipv4_only"})); } } root
 }
 
 pub fn collect_active_pool_nodes<'a>(pool: &'a ProxyPool) -> Vec<&'a SubscriptionNode> {
@@ -1426,7 +1426,7 @@ pub struct PoolLocalNode {
   pub url: Url,
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 mod desktop_runtime {
   use super::*;
   use std::collections::HashMap;
@@ -1448,7 +1448,7 @@ mod desktop_runtime {
   static RELAY_LOCAL_URL: OnceLock<std::sync::RwLock<Option<Url>>> = OnceLock::new();
 
   pub fn resolve_singbox_binary() -> Result<PathBuf, String> {
-    #[cfg(windows)]
+    #[cfg(target_os = "android")] { if let Ok(maps) = std::fs::read_to_string("/proc/self/maps") { for line in maps.lines() { if let Some(path_str) = line.split_whitespace().last() { if path_str.ends_with("libmulti_agent_account_manager_lib.so") { if let Some(dir) = std::path::Path::new(path_str).parent() { let cand = dir.join("libsingbox.so"); if cand.is_file() { return Ok(cand); } } } } } } if let Ok(ld_path) = std::env::var("LD_LIBRARY_PATH") { for dir in ld_path.split(':') { if !dir.is_empty() { let cand = PathBuf::from(dir).join("libsingbox.so"); if cand.is_file() { return Ok(cand); } } } } } #[cfg(windows)]
     let exe_name = "sing-box.exe";
     #[cfg(not(windows))]
     let exe_name = "sing-box";
@@ -2062,35 +2062,35 @@ mod desktop_runtime {
   }
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 #[allow(unused_imports)]
 pub use desktop_runtime::{
   get_chained_account_proxy, get_pool_local_nodes, get_pool_local_proxies, get_relay_local_proxy,
   probe_chained_proxy_temp, shutdown_all, sync_pools, sync_runtime, test_subscription_nodes_temp,
 };
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 pub fn get_pool_local_nodes(_pool_id: &str) -> Vec<PoolLocalNode> {
   Vec::new()
 }
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 pub fn get_pool_local_proxies(_pool_id: &str) -> Vec<Url> {
   Vec::new()
 }
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 pub fn get_chained_account_proxy(_account_uuid: &str) -> Option<Url> {
   None
 }
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 #[allow(dead_code)]
 pub fn get_relay_local_proxy() -> Option<Url> {
   None
 }
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 pub async fn probe_chained_proxy_temp(
   _app: &tauri::AppHandle,
   _relay_spec: &RelayOutboundSpec,
@@ -2100,7 +2100,7 @@ pub async fn probe_chained_proxy_temp(
   Err("当前平台不支持内置 sing-box 二级链式代理测试".to_string())
 }
 
-#[cfg(not(desktop))]
+#[cfg(not(any(desktop, target_os = "android")))]
 pub fn shutdown_all() {}
 
 #[cfg(all(test, desktop))]

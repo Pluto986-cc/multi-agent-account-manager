@@ -1347,7 +1347,7 @@ pub fn build_singbox_config_full(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}], "final": "android_dns", "strategy": "ipv4_only"})); } } root
+  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } root
 }
 
 #[cfg(any(desktop, target_os = "android", test))]
@@ -1407,7 +1407,7 @@ pub fn build_singbox_test_config(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}], "final": "android_dns", "strategy": "ipv4_only"})); } } root
+  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } root
 }
 
 pub fn collect_active_pool_nodes<'a>(pool: &'a ProxyPool) -> Vec<&'a SubscriptionNode> {

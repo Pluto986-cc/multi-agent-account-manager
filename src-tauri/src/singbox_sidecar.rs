@@ -836,10 +836,7 @@ async fn send_subscription_get(
   no_proxy: bool,
 ) -> Result<reqwest::Response, reqwest::Error> {
   let mut builder = reqwest::Client::builder()
-    .connect_timeout(Duration::from_secs(6)).timeout(Duration::from_secs(12))
-    .http1_only()
-    .no_gzip()
-    .no_deflate()
+    .connect_timeout(Duration::from_secs(6)).timeout(Duration::from_secs(18))
     .danger_accept_invalid_certs(accept_invalid_certs)
     .user_agent("clash-verge/v2.0.0");
   if no_proxy {
@@ -948,14 +945,9 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
     return Err("请输入订阅链接或节点分享内容".to_string());
   }
   if trimmed.starts_with("http://") || trimmed.starts_with("https://") { return tokio::time::timeout(std::time::Duration::from_secs(25), async {
-    let first_err = match fetch_via_reqwest(trimmed, false, false).await {
-      Ok(nodes) => return Ok(nodes),
-      Err(err) => err,
-    };
+        let f1 = fetch_via_reqwest(trimmed, false, false); let f2 = fetch_via_reqwest(trimmed, true, true); tokio::pin!(f1); tokio::pin!(f2);
+    let first_err = tokio::select! { res1 = &mut f1 => match res1 { Ok(nodes) => return Ok(nodes), Err(err) => match f2.await { Ok(nodes) => return Ok(nodes), Err(_) => err } }, res2 = &mut f2 => match res2 { Ok(nodes) => return Ok(nodes), Err(_) => match f1.await { Ok(nodes) => return Ok(nodes), Err(err) => err } } };
     if let Ok(nodes) = fetch_via_reqwest(trimmed, true, false).await {
-      return Ok(nodes);
-    }
-    if let Ok(nodes) = fetch_via_reqwest(trimmed, true, true).await {
       return Ok(nodes);
     }
     #[cfg(desktop)]

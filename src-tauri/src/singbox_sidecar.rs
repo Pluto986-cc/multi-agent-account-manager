@@ -894,7 +894,7 @@ async fn fetch_via_reqwest(
   }
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 async fn fetch_via_system_curl(url: &str) -> Result<Vec<SubscriptionNode>, String> {
   let target = url.to_string();
   let out = tokio::task::spawn_blocking(move || {
@@ -954,7 +954,7 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
     if let Ok(nodes) = fetch_via_reqwest(trimmed, true, true).await {
       return Ok(nodes);
     }
-    #[cfg(desktop)]
+    #[cfg(any(desktop, target_os = "android"))]
     {
       if let Ok(nodes) = fetch_via_system_curl(trimmed).await {
         return Ok(nodes);
@@ -965,7 +965,7 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
   parse_subscription_content(trimmed)
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(desktop, target_os = "android", test))]
 fn is_virtual_tun_iface(name: &str) -> bool {
   let low = name.trim().to_ascii_lowercase();
   if low.is_empty() {
@@ -1074,7 +1074,7 @@ pub fn parse_windows_bypass_interface(json_output: &str) -> Option<String> {
   None
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(desktop, target_os = "android", test))]
 fn build_bypass_dns_block() -> Value {
   json!({
     "servers": [
@@ -1223,7 +1223,7 @@ pub fn resolve_relay_outbound(
   })
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(desktop, target_os = "android", test))]
 #[allow(dead_code)]
 pub fn build_singbox_config(
   entries: &[(u16, &SubscriptionNode, bool)],
@@ -1232,7 +1232,7 @@ pub fn build_singbox_config(
   build_singbox_config_full(entries, None, None, &[], bypass_iface)
 }
 
-#[cfg(any(desktop, test))]
+#[cfg(any(desktop, target_os = "android", test))]
 pub fn build_singbox_config_full(
   entries: &[(u16, &SubscriptionNode, bool)],
   relay: Option<&RelayOutboundSpec>,

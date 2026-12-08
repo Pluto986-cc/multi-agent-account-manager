@@ -225,7 +225,8 @@ type ModalMode =
       relayNodeIdDraft: string;
       relayManualUrlDraft: string;
       relayBypassTunDraft: boolean;
-      relaySaving?: boolean;
+      relayEnableIpv6Draft: boolean;
+    relaySaving?: boolean;
       relayError?: string;
       relaySavedMsg?: string;
     }
@@ -6867,6 +6868,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   <label class="pool-bypass-tun-row" style="margin-top:0">
                     <input id="relay-bypass-tun-checkbox" type="checkbox" ${ppModal.relayBypassTunDraft ? "checked" : ""} ${relayBusy ? "disabled" : ""} />
                     <span>${tHtml("绕过系统 TUN 直连节点（避免与小火箭/Clash 双层代理）")}</span>
+                  </label>
+                  <label class="pool-bypass-tun-row" style="margin-top:0">
+                    <input id="relay-ipv6-checkbox" type="checkbox" ${ppModal.relayEnableIpv6Draft ? "checked" : ""} ${relayBusy ? "disabled" : ""} />
+                    <span>${tHtml("开启 IPv6 双栈支持（允许节点与 DNS 解析 IPv6）")}</span>
                   </label>
                   ${ppModal.relayError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(ppModal.relayError))}</div>` : ""}
                   ${ppModal.relaySavedMsg ? `<div class="relay-proxy-status">${escapeHtml(tBackend(ppModal.relaySavedMsg))}</div>` : ""}
@@ -14212,6 +14217,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       relayNodeIdDraft: relayCfg?.nodeId ?? "",
       relayManualUrlDraft: relayCfg?.manualUrl ?? "",
       relayBypassTunDraft: relayCfg?.bypassTun ?? true,
+      relayEnableIpv6Draft: Boolean(state.settings.relayProxy?.enableIpv6 ?? false),
     });
   };
 
@@ -14252,6 +14258,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       modal.relayError = undefined;
       modal.relaySavedMsg = undefined;
     });
+      document.querySelector<HTMLInputElement>("#relay-ipv6-checkbox")?.addEventListener("change", (ev) => {
+        if (modal.kind !== "proxy-pool" || modal.relaySaving) return;
+        modal.relayEnableIpv6Draft = (ev.currentTarget as HTMLInputElement).checked;
+        modal.relayError = undefined;
+        modal.relaySavedMsg = undefined;
+      });
     document.querySelector("#relay-save-btn")?.addEventListener("click", async () => {
       const cur = modal;
       if (cur.kind !== "proxy-pool" || cur.relaySaving) return;
@@ -14266,6 +14278,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           nodeId: cur.relayPoolIdDraft.trim() ? (cur.relayNodeIdDraft.trim() || null) : null,
           manualUrl: cur.relayPoolIdDraft.trim() ? null : (cur.relayManualUrlDraft.trim() || null),
           bypassTun: cur.relayBypassTunDraft,
+            enableIpv6: cur.relayEnableIpv6Draft,
         });
         snapshot = nextState;
         if (modal === cur) {
@@ -14309,6 +14322,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           relayNodeIdDraft: modal.relayNodeIdDraft,
           relayManualUrlDraft: modal.relayManualUrlDraft,
           relayBypassTunDraft: modal.relayBypassTunDraft,
+        relayEnableIpv6Draft: modal.relayEnableIpv6Draft,
           relaySavedMsg: modal.relaySavedMsg,
         };
         render();
@@ -14335,6 +14349,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         relayNodeIdDraft: modal.relayNodeIdDraft,
         relayManualUrlDraft: modal.relayManualUrlDraft,
         relayBypassTunDraft: modal.relayBypassTunDraft,
+        relayEnableIpv6Draft: modal.relayEnableIpv6Draft,
         relaySavedMsg: modal.relaySavedMsg,
       };
       render();
@@ -14379,7 +14394,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       cur.error = undefined;
       render();
       try {
-        const fetched = await invoke<SubscriptionNode[]>("fetch_subscription_nodes", { source });
+        const fetched = await Promise.race([
+          invoke<SubscriptionNode[]>("fetch_subscription_nodes", { source }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("拉取订阅超时（30秒），请检查网络或订阅链接")), 30000)),
+        ]);
         const terms = cur.subFilterDraft
           .split(/[|,，\s]+/)
           .map((s) => s.trim().toLowerCase())

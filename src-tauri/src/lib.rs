@@ -843,7 +843,8 @@ async fn update_relay_proxy_settings(
   pool_id: Option<String>,
   node_id: Option<String>,
   manual_url: Option<String>,
-  bypass_tun: Option<bool>,
+  bypass_tun: Option<bool>, 
+  enable_ipv6: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以配置全局前置线路代理".to_string());
@@ -855,7 +856,8 @@ async fn update_relay_proxy_settings(
       pool_id.as_deref(),
       node_id.as_deref(),
       manual_url.as_deref(),
-      bypass_tun,
+      bypass_tun, 
+      enable_ipv6,
     )
     .await
 }

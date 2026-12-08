@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const SING_BOX_VERSION = "1.11.4";
 const TARGET_ASSETS = {
@@ -21,6 +21,30 @@ const TARGET_ASSETS = {
     binName: "sing-box.exe",
     outName: "sing-box-x86_64-pc-windows-msvc.exe",
     isZip: true,
+  },
+  "aarch64-linux-android": {
+    archive: `sing-box-${SING_BOX_VERSION}-android-arm64.tar.gz`,
+    binName: "sing-box",
+    abi: "arm64-v8a",
+    isZip: false,
+  },
+  "armv7-linux-androideabi": {
+    archive: `sing-box-${SING_BOX_VERSION}-android-armv7.tar.gz`,
+    binName: "sing-box",
+    abi: "armeabi-v7a",
+    isZip: false,
+  },
+  "x86_64-linux-android": {
+    archive: `sing-box-${SING_BOX_VERSION}-android-amd64.tar.gz`,
+    binName: "sing-box",
+    abi: "x86_64",
+    isZip: false,
+  },
+  "i686-linux-android": {
+    archive: `sing-box-${SING_BOX_VERSION}-android-386.tar.gz`,
+    binName: "sing-box",
+    abi: "x86",
+    isZip: false,
   },
 };
 
@@ -50,7 +74,10 @@ async function fetchBinaryForTarget(target, binDir) {
   if (!spec) {
     throw new Error(`Unsupported sing-box target triple: ${target}`);
   }
-  const destPath = join(binDir, spec.outName);
+  const destPath = spec.abi
+    ? resolve(process.cwd(), "src-tauri", "gen", "android", "app", "src", "main", "jniLibs", spec.abi, "libsingbox.so")
+    : join(binDir, spec.outName);
+  mkdirSync(dirname(destPath), { recursive: true });
   if (existsSync(destPath) && statSync(destPath).size > 1024 * 1024) {
     console.log(`[sing-box] already present: ${destPath}`);
     return;

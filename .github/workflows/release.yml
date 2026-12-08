@@ -16,12 +16,18 @@ on:
         type: boolean
         default: false
         required: false
+      only_android:
+        description: "Build only Android APK"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   desktop:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_android) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -133,6 +139,8 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+      - name: Fetch sing-box Android binaries
+        run: node scripts/fetch-sing-box.mjs --targets aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
       - name: Build test APK
         if: env.APK_VARIANT == 'debug'
         run: |
@@ -191,6 +199,7 @@ jobs:
           if-no-files-found: error
 
   ios:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_android) }}
     name: iOS (Unsigned IPA)
     runs-on: macos-15
     timeout-minutes: 60
@@ -228,7 +237,7 @@ jobs:
   publish:
     name: Publish Release
     needs: [desktop, android, ios]
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_android) && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

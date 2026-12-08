@@ -9,6 +9,10 @@ use url::Url;
 const MAX_PARSED_NODES: usize = 200;
 const MAX_ACTIVE_NODES_PER_POOL: usize = 40;
 
+static IPV6_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_ipv6_enabled(enabled: bool) { IPV6_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed); }
+fn is_ipv6_enabled() -> bool { cfg!(target_os = "android") || IPV6_ENABLED.load(std::sync::atomic::Ordering::Relaxed) }
+
 fn stable_node_id(protocol: &str, server: &str, port: u16, name: &str) -> String {
   let mut hasher = Sha256::new();
   hasher.update(protocol.as_bytes());
@@ -832,7 +836,7 @@ async fn send_subscription_get(
   no_proxy: bool,
 ) -> Result<reqwest::Response, reqwest::Error> {
   let mut builder = reqwest::Client::builder()
-    .timeout(Duration::from_secs(30))
+    .connect_timeout(Duration::from_secs(6)).timeout(Duration::from_secs(12))
     .http1_only()
     .no_gzip()
     .no_deflate()
@@ -894,7 +898,7 @@ async fn fetch_via_reqwest(
   }
 }
 
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(desktop)]
 async fn fetch_via_system_curl(url: &str) -> Result<Vec<SubscriptionNode>, String> {
   let target = url.to_string();
   let out = tokio::task::spawn_blocking(move || {
@@ -943,7 +947,7 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
   if trimmed.is_empty() {
     return Err("请输入订阅链接或节点分享内容".to_string());
   }
-  if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+  if trimmed.starts_with("http://") || trimmed.starts_with("https://") { return tokio::time::timeout(std::time::Duration::from_secs(25), async {
     let first_err = match fetch_via_reqwest(trimmed, false, false).await {
       Ok(nodes) => return Ok(nodes),
       Err(err) => err,
@@ -954,13 +958,13 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
     if let Ok(nodes) = fetch_via_reqwest(trimmed, true, true).await {
       return Ok(nodes);
     }
-    #[cfg(any(desktop, target_os = "android"))]
+    #[cfg(desktop)]
     {
       if let Ok(nodes) = fetch_via_system_curl(trimmed).await {
         return Ok(nodes);
       }
     }
-    return Err(first_err);
+    Err(first_err) }).await.unwrap_or_else(|_| Err("拉取订阅超时，请检查网络连接或代理设置".to_string()));
   }
   parse_subscription_content(trimmed)
 }
@@ -1075,7 +1079,8 @@ pub fn parse_windows_bypass_interface(json_output: &str) -> Option<String> {
 }
 
 #[cfg(any(desktop, target_os = "android", test))]
-fn build_bypass_dns_block() -> Value {
+fn build_bypass_dns_block() -> Value { 
+  if is_ipv6_enabled() { return json!({ "servers": [ { "tag": "direct_dns", "address": "223.5.5.5", "detour": "direct_bypass" }, { "tag": "direct_dns_2", "address": "119.29.29.29", "detour": "direct_bypass" }, { "tag": "direct_dns_v6", "address": "2400:3200::1", "detour": "direct_bypass" }, { "tag": "direct_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct_bypass" } ], "final": "direct_dns", "strategy": "prefer_ipv4" }); }
   json!({
     "servers": [
       { "tag": "direct_dns", "address": "223.5.5.5", "detour": "direct_bypass" },
@@ -1347,7 +1352,7 @@ pub fn build_singbox_config_full(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } root
+  if is_ipv6_enabled() { if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } } root
 }
 
 #[cfg(any(desktop, target_os = "android", test))]
@@ -1407,7 +1412,7 @@ pub fn build_singbox_test_config(
       obj.insert("dns".to_string(), build_bypass_dns_block());
     }
   }
-  #[cfg(target_os = "android")] if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } root
+  if is_ipv6_enabled() { if let Some(obj) = root.as_object_mut() { if !obj.contains_key("dns") { obj.insert("dns".to_string(), json!({"servers": [{"tag": "android_dns", "address": "223.5.5.5", "detour": "direct"}, {"tag": "android_dns_2", "address": "8.8.8.8", "detour": "direct"}, {"tag": "android_dns_v6", "address": "2400:3200::1", "detour": "direct"}, {"tag": "android_dns_v6_2", "address": "2001:4860:4860::8888", "detour": "direct"}], "final": "android_dns", "strategy": "prefer_ipv4"})); } } } root
 }
 
 pub fn collect_active_pool_nodes<'a>(pool: &'a ProxyPool) -> Vec<&'a SubscriptionNode> {
@@ -1698,7 +1703,8 @@ mod desktop_runtime {
     pools: &[ProxyPool],
     relay: &crate::storage::RelayProxyConfig,
     accounts: &[crate::storage::AccountRecord],
-  ) -> Result<(), String> {
+  ) -> Result<(), String> { 
+    set_ipv6_enabled(relay.enable_ipv6);
     let mut flat_items: Vec<(String, &SubscriptionNode, bool)> = Vec::new();
     for pool in pools {
       for node in collect_active_pool_nodes(pool) {
@@ -1750,7 +1756,8 @@ mod desktop_runtime {
 
     let mut hasher = Sha256::new();
     hasher.update(bypass_iface.as_deref().unwrap_or("").as_bytes());
-    hasher.update(b"\n");
+    hasher.update(b"\n"); 
+    hasher.update(if is_ipv6_enabled() { b"ipv6=1\n" } else { b"ipv6=0\n" });
     for (pid, node, bypass) in &flat_items {
       hasher.update(pid.as_bytes());
       hasher.update(b"|");

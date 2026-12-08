@@ -142,7 +142,9 @@ pub struct RelayProxyConfig {
   #[serde(default)]
   pub manual_url: Option<String>,
   #[serde(default = "default_true")]
-  pub bypass_tun: bool,
+  pub bypass_tun: bool, 
+  #[serde(default)]
+  pub enable_ipv6: bool,
 }
 
 impl Default for RelayProxyConfig {
@@ -152,7 +154,8 @@ impl Default for RelayProxyConfig {
       pool_id: None,
       node_id: None,
       manual_url: None,
-      bypass_tun: true,
+      bypass_tun: true, 
+      enable_ipv6: false,
     }
   }
 }

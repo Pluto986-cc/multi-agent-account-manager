@@ -186,6 +186,7 @@ export interface RelayProxyConfig {
   nodeId?: string | null;
   manualUrl?: string | null;
   bypassTun?: boolean;
+  enableIpv6?: boolean;
 }
 
 export interface AppSettings {

@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const source = new URL("../src-tauri/icons/android/", import.meta.url);
 const destination = new URL("../src-tauri/gen/android/app/src/main/res/", import.meta.url);
@@ -17,4 +17,31 @@ const updatedStrings = strings.replace(
 
 if (updatedStrings !== strings) {
   writeFileSync(stringsPath, updatedStrings);
+}
+const buildGradlePath = new URL("../src-tauri/gen/android/app/build.gradle.kts", import.meta.url);
+if (existsSync(buildGradlePath)) {
+  const buildGradle = readFileSync(buildGradlePath, "utf8");
+  if (!buildGradle.includes("useLegacyPackaging")) {
+    const updatedBuildGradle = buildGradle.replace(
+      "android {",
+      "android {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n",
+    );
+    if (updatedBuildGradle !== buildGradle) {
+      writeFileSync(buildGradlePath, updatedBuildGradle);
+    }
+  }
+}
+
+const manifestPath = new URL("../src-tauri/gen/android/app/src/main/AndroidManifest.xml", import.meta.url);
+if (existsSync(manifestPath)) {
+  const manifest = readFileSync(manifestPath, "utf8");
+  if (!/<application\b[^>]*android:extractNativeLibs/.test(manifest)) {
+    const updatedManifest = manifest.replace(
+      "<application",
+      '<application android:extractNativeLibs="true"',
+    );
+    if (updatedManifest !== manifest) {
+      writeFileSync(manifestPath, updatedManifest);
+    }
+  }
 }

@@ -35,15 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            runner: macos-15
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
-            build: --target universal-apple-darwin --bundles app
-            artifact: macos-universal-dmg
-            path: |
-              src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-              src-tauri/target/universal-apple-darwin/release/bundle/macos/account-manager-macos-universal.app.tar.gz
-          - name: Windows
+         - name: Windows
             runner: windows-2025
             targets: x86_64-pc-windows-msvc
             build: --target x86_64-pc-windows-msvc --bundles nsis
@@ -198,45 +190,9 @@ jobs:
           path: ${{ runner.temp }}/account-manager-*.apk
           if-no-files-found: error
 
-  ios:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_android) }}
-    name: iOS (Unsigned IPA)
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
-      - name: Ensure iOS CLI dependencies
-        run: |
-          for pkg in xcodegen libimobiledevice cocoapods; do
-            brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
-          done
-      - run: npm ci
-      - name: Build unsigned iOS IPA
-        run: bash scripts/build-ios-ipa.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios-unsigned-ipa
-          path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
-          if-no-files-found: error
-
   publish:
     name: Publish Release
-    needs: [desktop, android, ios]
+    needs: [desktop, android]
     if: ${{ !cancelled() && (needs.android.result == 'success') && (github.ref_type == 'tag' || inputs.publish_release) }}
     runs-on: ubuntu-24.04
     permissions:
@@ -249,22 +205,12 @@ jobs:
       - uses: actions/download-artifact@v7
         if: ${{ needs.desktop.result == 'success' }}
         with:
-          name: macos-universal-dmg
-          path: ${{ runner.temp }}/artifacts/macos
-      - uses: actions/download-artifact@v7
-        if: ${{ needs.desktop.result == 'success' }}
-        with:
           name: windows-x64-nsis
           path: ${{ runner.temp }}/artifacts/windows
       - uses: actions/download-artifact@v7
         with:
           name: android-universal-release
           path: ${{ runner.temp }}/artifacts/android
-      - uses: actions/download-artifact@v7
-        if: ${{ needs.ios.result == 'success' }}
-        with:
-          name: ios-unsigned-ipa
-          path: ${{ runner.temp }}/artifacts/ios
       - name: Prepare release assets and latest.json
         run: |
           pub_dir="$RUNNER_TEMP/publish"
@@ -275,8 +221,8 @@ jobs:
           win_exe=$(find "$RUNNER_TEMP/artifacts/windows" -name '*-setup.exe' -type f | head -n 1)
           android_apk=$(find "$RUNNER_TEMP/artifacts/android" -name '*-release.apk' -type f | head -n 1)
           ios_ipa=$(find "$RUNNER_TEMP/artifacts/ios" -name '*.ipa' -type f | head -n 1)
-
-          if [ -z "$android_apk" ] || ([ "${{ inputs.only_android }}" != "true" ] && ([ -z "$mac_tar" ] || [ -z "$mac_dmg" ] || [ -z "$win_exe" ] || [ -z "$ios_ipa" ])); then
+          if [ -z "$android_apk" ] || ([ "${{ inputs.only_android }}" != "true" ] && [ -z "$win_exe" ]); then
+          
             echo "Missing required build artifact(s)" >&2
             exit 1
           fi

@@ -237,7 +237,7 @@ jobs:
   publish:
     name: Publish Release
     needs: [desktop, android, ios]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.only_android) && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')) }}
+    if: ${{ !cancelled() && (needs.android.result == 'success') && (github.ref_type == 'tag' || inputs.publish_release) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -247,10 +247,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/download-artifact@v7
+        if: ${{ needs.desktop.result == 'success' }}
         with:
           name: macos-universal-dmg
           path: ${{ runner.temp }}/artifacts/macos
       - uses: actions/download-artifact@v7
+        if: ${{ needs.desktop.result == 'success' }}
         with:
           name: windows-x64-nsis
           path: ${{ runner.temp }}/artifacts/windows
@@ -259,13 +261,14 @@ jobs:
           name: android-universal-release
           path: ${{ runner.temp }}/artifacts/android
       - uses: actions/download-artifact@v7
+        if: ${{ needs.ios.result == 'success' }}
         with:
           name: ios-unsigned-ipa
           path: ${{ runner.temp }}/artifacts/ios
       - name: Prepare release assets and latest.json
         run: |
           pub_dir="$RUNNER_TEMP/publish"
-          mkdir -p "$pub_dir"
+          mkdir -p "$pub_dir" "$RUNNER_TEMP/artifacts/macos" "$RUNNER_TEMP/artifacts/windows" "$RUNNER_TEMP/artifacts/android" "$RUNNER_TEMP/artifacts/ios"
 
           mac_tar=$(find "$RUNNER_TEMP/artifacts/macos" -name '*.app.tar.gz' -type f | head -n 1)
           mac_dmg=$(find "$RUNNER_TEMP/artifacts/macos" -name '*.dmg' -type f | head -n 1)
@@ -273,16 +276,16 @@ jobs:
           android_apk=$(find "$RUNNER_TEMP/artifacts/android" -name '*-release.apk' -type f | head -n 1)
           ios_ipa=$(find "$RUNNER_TEMP/artifacts/ios" -name '*.ipa' -type f | head -n 1)
 
-          if [ -z "$mac_tar" ] || [ -z "$mac_dmg" ] || [ -z "$win_exe" ] || [ -z "$android_apk" ] || [ -z "$ios_ipa" ]; then
+          if [ -z "$android_apk" ] || ([ "${{ inputs.only_android }}" != "true" ] && ([ -z "$mac_tar" ] || [ -z "$mac_dmg" ] || [ -z "$win_exe" ] || [ -z "$ios_ipa" ])); then
             echo "Missing required build artifact(s)" >&2
             exit 1
           fi
 
-          cp "$mac_tar" "$pub_dir/account-manager-macos-universal.app.tar.gz"
-          cp "$mac_dmg" "$pub_dir/account-manager-macos-universal.dmg"
-          cp "$win_exe" "$pub_dir/account-manager-windows-x64-setup.exe"
+          [ -n "$mac_tar" ] && cp "$mac_tar" "$pub_dir/account-manager-macos-universal.app.tar.gz"
+          [ -n "$mac_dmg" ] && cp "$mac_dmg" "$pub_dir/account-manager-macos-universal.dmg"
+          [ -n "$win_exe" ] && cp "$win_exe" "$pub_dir/account-manager-windows-x64-setup.exe"
           cp "$android_apk" "$pub_dir/account-manager-android-universal-release.apk"
-          cp "$ios_ipa" "$pub_dir/account-manager-ios-unsigned.ipa"
+          [ -n "$ios_ipa" ] && cp "$ios_ipa" "$pub_dir/account-manager-ios-unsigned.ipa"
 
           if [ ! -f browser-extension/manifest.json ]; then
             echo "Missing browser-extension/manifest.json" >&2
@@ -301,13 +304,13 @@ jobs:
           fi
 
           mac_sha=$(sha256sum "$pub_dir/account-manager-macos-universal.app.tar.gz" | awk '{print $1}')
-          mac_size=$(stat -c%s "$pub_dir/account-manager-macos-universal.app.tar.gz")
+          mac_size=$(stat -c%s "$pub_dir/account-manager-macos-universal.app.tar.gz") || mac_size=0
           win_sha=$(sha256sum "$pub_dir/account-manager-windows-x64-setup.exe" | awk '{print $1}')
-          win_size=$(stat -c%s "$pub_dir/account-manager-windows-x64-setup.exe")
+          win_size=$(stat -c%s "$pub_dir/account-manager-windows-x64-setup.exe") || win_size=0
           apk_sha=$(sha256sum "$pub_dir/account-manager-android-universal-release.apk" | awk '{print $1}')
           apk_size=$(stat -c%s "$pub_dir/account-manager-android-universal-release.apk")
           ipa_sha=$(sha256sum "$pub_dir/account-manager-ios-unsigned.ipa" | awk '{print $1}')
-          ipa_size=$(stat -c%s "$pub_dir/account-manager-ios-unsigned.ipa")
+          ipa_size=$(stat -c%s "$pub_dir/account-manager-ios-unsigned.ipa") || ipa_size=0
 
           base_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
           pub_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -384,7 +387,7 @@ jobs:
             "$pub_dir/account-manager-ios-unsigned.ipa"
             "$pub_dir/account-manager-browser-extension.zip"
             "$pub_dir/latest.json"
-          )
+          ); existing_files=(); for f in "${files[@]}"; do [ -f "$f" ] && existing_files+=("$f"); done; files=("${existing_files[@]}")
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
             gh release edit "$RELEASE_TAG" --title "叠号 $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt"

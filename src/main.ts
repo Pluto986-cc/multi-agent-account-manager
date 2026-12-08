@@ -6210,7 +6210,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                     <button id="proxy-test-btn" class="btn mini-test-btn" type="button" ${saving || proxyTesting || proxyRotating ? "disabled" : ""}>${proxyTesting ? t("探测中...") : t("测速查IP")}</button>
                   </div>
                   ${
-                    !isMobilePlatform(state.platform)
+                    state.platform !== "ios"
                       ? `
                         <label class="modal-check-row">
                           <input id="modal-proxy-via-relay-toggle" class="setting-checkbox" type="checkbox" ${modal.proxyViaRelayDraft ? "checked" : ""} ${saving || proxyTesting ? "disabled" : ""} />
@@ -6750,7 +6750,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const poolAccounts = state.accounts;
     const providerMap = new Map(state.providers.map((p) => [p.id, localizeProviderShortName(p)]));
     const isDesktop = !isMobilePlatform(platform);
-    const activeTab: "sub" | "manual" = isDesktop ? ppModal.sourceTab : "manual";
+  const supportsSingbox = platform !== "ios";
+    const activeTab: "sub" | "manual" = supportsSingbox ? ppModal.sourceTab : "manual";
     const testTargetProviderId = resolveProxyPoolTestProviderId(
       ppModal.selectedAccounts,
       provider.id,
@@ -6817,7 +6818,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="modal-card proxy-pool-modal">
           <div class="modal-title">${tHtml("路由器代理池（多对多绑定）")}</div>
           ${
-            isDesktop
+            supportsSingbox
               ? `
                 <div class="relay-proxy-card">
                   <div class="relay-proxy-head">
@@ -6890,7 +6891,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <div class="pool-source-box">
                 <div class="pool-source-header">
                   ${
-                    isDesktop
+                    supportsSingbox
                       ? `
                         <div class="pool-source-tabs" role="tablist">
                           <button class="pool-source-tab ${activeTab === "sub" ? "active" : ""}" data-pool-source-tab="sub" type="button" role="tab" aria-selected="${activeTab === "sub"}" ${busyPool ? "disabled" : ""}>${tHtml("订阅节点")} <span>(${enabledSubCount})</span></button>
@@ -14177,7 +14178,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const defaultProxyPoolSourceTab = (pool?: ProxyPool): "sub" | "manual" => {
-    if (isMobilePlatform(state.platform)) return "manual";
+    if (state.platform === "ios") return "manual";
     if (!pool) return "sub";
     const hasSub =
       (pool.subscriptionNodes?.length ?? 0) > 0 || Boolean(pool.subscriptionUrl?.trim());

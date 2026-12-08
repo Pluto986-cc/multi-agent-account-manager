@@ -199,6 +199,15 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
     private var backCallbackInstalled: Boolean = false
 
     override fun load(webView: WebView) {
+        try {
+            val serviceIntent = Intent(activity, KeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity.startForegroundService(serviceIntent)
+            } else {
+                activity.startService(serviceIntent)
+            }
+        } catch (_: Throwable) {
+        }
         if (backCallbackInstalled) return
         val compActivity = activity as? ComponentActivity ?: return
         backCallbackInstalled = true

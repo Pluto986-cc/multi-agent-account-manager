@@ -8602,7 +8602,8 @@ impl SessionManager {
     pool_id: Option<&str>,
     node_id: Option<&str>,
     manual_url: Option<&str>,
-    bypass_tun: Option<bool>,
+    bypass_tun: Option<bool>, 
+    enable_ipv6: Option<bool>,
   ) -> Result<ManagerSnapshot, String> {
     let clean_pool_id = pool_id
       .map(str::trim)
@@ -8635,13 +8636,15 @@ impl SessionManager {
           return Err("所选前置代理池不存在".to_string());
         }
       }
-      let next_bypass = bypass_tun.unwrap_or(locked.store.settings.relay_proxy.bypass_tun);
+      let next_bypass = bypass_tun.unwrap_or(locked.store.settings.relay_proxy.bypass_tun); 
+     let next_enable_ipv6 = enable_ipv6.unwrap_or(locked.store.settings.relay_proxy.enable_ipv6); 
       let next_cfg = crate::storage::RelayProxyConfig {
         enabled,
         pool_id: clean_pool_id,
         node_id: clean_node_id,
         manual_url: clean_manual_url,
-        bypass_tun: next_bypass,
+        bypass_tun: next_bypass, 
+        enable_ipv6: next_enable_ipv6,
       };
       if enabled
         && crate::singbox_sidecar::resolve_relay_outbound(&next_cfg, &locked.store.proxy_pools)
@@ -8655,7 +8658,8 @@ impl SessionManager {
         locked.store.settings.relay_proxy = prev;
         return Err(err);
       }
-      self.mark_store_dirty();
+      self.mark_store_dirty(); 
+      crate::singbox_sidecar::set_ipv6_enabled(next_enable_ipv6);
       #[cfg(desktop)]
       {
         let affected_keys: Vec<AccountKey> = locked

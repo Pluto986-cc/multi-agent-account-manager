@@ -6749,7 +6749,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const editing = Boolean(ppModal.poolId);
     const poolAccounts = state.accounts;
     const providerMap = new Map(state.providers.map((p) => [p.id, localizeProviderShortName(p)]));
-    const isDesktop = !isMobilePlatform(platform);
   const supportsSingbox = platform !== "ios";
     const activeTab: "sub" | "manual" = supportsSingbox ? ppModal.sourceTab : "manual";
     const testTargetProviderId = resolveProxyPoolTestProviderId(

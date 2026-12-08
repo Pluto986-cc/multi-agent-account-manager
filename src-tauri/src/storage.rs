@@ -1576,6 +1576,7 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
           node_id: parsed_relay.node_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
           manual_url: parsed_relay.manual_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
           bypass_tun: parsed_relay.bypass_tun,
+                        enable_ipv6: false,
         };
       }
     }

@@ -2053,6 +2053,22 @@ async fn load_cached_media(
 }
 
 #[tauri::command]
+async fn save_remote_media_to_downloads(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  url: String,
+  suggested_name: Option<String>,
+) -> Result<String, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以保存附件".to_string());
+  }
+  mgr
+    .save_remote_media_to_downloads(&app, url, suggested_name)
+    .await
+}
+
+#[tauri::command]
 async fn save_cached_media_to_downloads(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -2395,6 +2411,13 @@ pub fn run() {
       let app_data_dir = app.path().app_data_dir()?;
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
       app.manage(Arc::clone(&session_mgr));
+      {
+        let app_for_sb = app.handle().clone();
+        let mgr_for_sb = Arc::clone(&session_mgr);
+        tauri::async_runtime::spawn(async move {
+          let _ = mgr_for_sb.sync_singbox_runtime(&app_for_sb).await;
+        });
+      }
 
       #[cfg(desktop)]
       {
@@ -2661,6 +2684,7 @@ pub fn run() {
       resolve_group_approval,
       load_cached_media,
       save_cached_media_to_downloads,
+      save_remote_media_to_downloads,
       sync_group_message_reply,
       clear_group_messages,
       start_group_new_topic,

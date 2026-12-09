@@ -1,6 +1,13 @@
 package com.ldjx.accountmanager
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -173,6 +180,13 @@ class HttpRequestArgs {
 }
 
 @InvokeArg
+class SaveFileToDownloadsArgs {
+    var sourcePath: String = ""
+    var filename: String = ""
+    var mimeType: String? = null
+}
+
+@InvokeArg
 class DownloadApkArgs {
     var url: String = ""
     var sha256: String? = null
@@ -199,6 +213,14 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
     private var backCallbackInstalled: Boolean = false
 
     override fun load(webView: WebView) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
+            }
+        } catch (_: Throwable) {
+        }
         try {
             val serviceIntent = Intent(activity, KeepAliveService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -996,6 +1018,64 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 activity.startActivity(intent)
             } catch (t: Throwable) {
                 invoke.reject(t.message ?: AccountSessionLanguage.text("无法打开扫码界面", "Could not open the QR scanner"))
+            }
+        }
+    }
+
+    @Command
+    fun saveFileToDownloads(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveFileToDownloadsArgs::class.java)
+        val srcFile = File(args.sourcePath)
+        if (!srcFile.isFile) {
+            invoke.reject(AccountSessionLanguage.text("源文件不存在", "Source file not found"))
+            return
+        }
+        val cleanName = args.filename.trim().ifEmpty { srcFile.name }.replace(Regex("[\\/:*?\"<>|]"), "_")
+        val mime = args.mimeType?.trim()?.takeIf { it.isNotEmpty() } ?: "application/octet-stream"
+        thread(name = "maam-save-downloads") {
+            try {
+                val ctx = activity.applicationContext
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = ctx.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, cleanName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/叠号")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException(AccountSessionLanguage.text("无法创建系统下载目录文件", "Unable to create file in Downloads"))
+                    try {
+                        resolver.openOutputStream(itemUri, "w")?.use { out ->
+                            FileInputStream(srcFile).use { input -> input.copyTo(out) }
+                        } ?: throw IllegalStateException(AccountSessionLanguage.text("无法写入系统下载文件", "Unable to write file to Downloads"))
+                        val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                        runCatching { resolver.update(itemUri, done, null, null) }
+                    } catch (t: Throwable) {
+                        runCatching { resolver.delete(itemUri, null, null) }
+                        throw t
+                    }
+                } else {
+                    val pubDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "叠号")
+                    if (!pubDir.exists()) pubDir.mkdirs()
+                    var dest = File(pubDir, cleanName)
+                    if (dest.exists()) {
+                        val dot = cleanName.lastIndexOf('.')
+                        val stem = if (dot > 0) cleanName.substring(0, dot) else cleanName
+                        val ext = if (dot > 0) cleanName.substring(dot) else ""
+                        dest = File(pubDir, "${stem}_${System.currentTimeMillis()}${ext}")
+                    }
+                    FileInputStream(srcFile).use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    }
+                    MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), arrayOf(mime), null)
+                }
+                val ret = JSObject().apply {
+                    put("savedPath", "Download/叠号/$cleanName")
+                }
+                invoke.resolve(ret)
+            } catch (t: Throwable) {
+                invoke.reject(t.message ?: AccountSessionLanguage.text("保存到下载目录失败", "Failed to save to Downloads"))
             }
         }
     }

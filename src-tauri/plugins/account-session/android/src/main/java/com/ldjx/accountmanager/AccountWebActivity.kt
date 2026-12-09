@@ -2731,7 +2731,7 @@ class AccountWebActivity : AppCompatActivity() {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, filename)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/叠号")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -2763,7 +2763,7 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
-        val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "叠号")
         val tryPublic = runCatching {
             if (!publicDir.exists()) publicDir.mkdirs()
             val outFile = createUniqueFile(publicDir, filename)

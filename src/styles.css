@@ -1892,7 +1892,8 @@ body,
   justify-content: stretch;
 }
 
-:root.ios-kb-open .mobile-shell .inline-modal.direct-fullscreen-overlay {
+:root.ios-kb-open .mobile-shell .inline-modal.direct-fullscreen-overlay,
+:root.ios-kb-open .wx-mobile .direct-fullscreen-overlay {
   top: var(--ios-vv-top, 0px);
   bottom: auto;
   height: var(--ios-vv-height, 100%);

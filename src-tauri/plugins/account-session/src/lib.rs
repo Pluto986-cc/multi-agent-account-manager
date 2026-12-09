@@ -125,6 +125,13 @@ pub struct MobileFetchTextResponse {
 #[cfg(target_os = "android")]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AndroidSaveDownloadResponse {
+  pub saved_path: String,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AndroidInstallApkResponse {
   pub status: String,
   pub message: String,
@@ -488,4 +495,27 @@ pub async fn download_and_install_apk(
     )
     .await
     .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "android")]
+pub async fn save_file_to_downloads(
+  app: &AppHandle,
+  source_path: &str,
+  filename: &str,
+  mime_type: Option<&str>,
+) -> Result<String, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let resp: AndroidSaveDownloadResponse = bridge
+    .0
+    .run_mobile_plugin_async(
+      "saveFileToDownloads",
+      serde_json::json!({
+        "sourcePath": source_path,
+        "filename": filename,
+        "mimeType": mime_type,
+      }),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+  Ok(resp.saved_path)
 }

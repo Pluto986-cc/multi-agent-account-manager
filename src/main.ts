@@ -796,7 +796,7 @@ function renderMessageMediaHtml(
             <video class="group-media-video" ${srcAttr} controls preload="metadata"></video>
             <div class="group-media-doc-ops">
               ${m.localPath ? `<button class="mini-btn" data-media-save-cache="${safeCache}" data-media-save-name="${safeName}" type="button">${tHtml("保存到下载")}</button>` : ""}
-              ${!m.localPath && isSafeExternalHttpUrl(m.url) ? `<a class="mini-btn" href="${safeUrl}" target="_blank" rel="noopener noreferrer">${tHtml("打开链接")}</a>` : ""}
+              ${!m.localPath && isSafeExternalHttpUrl(m.url) ? `<button class="mini-btn" data-media-save-url="${safeUrl}" data-media-save-name="${safeName}" type="button">${tHtml("保存到下载")}</button><a class="mini-btn" href="${safeUrl}" target="_blank" rel="noopener noreferrer">${tHtml("打开链接")}</a>` : ""}
             </div>
           </div>
         `;
@@ -12002,6 +12002,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-media-save-url]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const url = btn.dataset.mediaSaveUrl;
+      const suggestedName = btn.dataset.mediaSaveName || null;
+      if (!url) return;
+      try {
+        showInlineNotice(t("正在保存到下载目录…"));
+        const savedPath = await invoke<string>("save_remote_media_to_downloads", {
+          url,
+          suggestedName,
+        });
+        showInlineNotice(t("已保存到下载目录：{0}", savedPath));
+      } catch (err) {
+        showInlineNotice(String(err));
+      }
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-media-save-cache]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const cacheFile = btn.dataset.mediaSaveCache;
@@ -14396,7 +14414,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       try {
         const fetched = await Promise.race([
           invoke<SubscriptionNode[]>("fetch_subscription_nodes", { source }),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("拉取订阅超时（30秒），请检查网络或订阅链接")), 30000)),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("拉取订阅超时（60秒），请检查网络或订阅链接")), 60000)),
         ]);
         const terms = cur.subFilterDraft
           .split(/[|,，\s]+/)

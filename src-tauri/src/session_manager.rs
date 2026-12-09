@@ -6750,6 +6750,21 @@ impl SessionManager {
     )))
   }
 
+  fn resolve_account_effective_timezone(
+    store: &AccountsStoreFile,
+    account: &AccountRecord,
+  ) -> Option<String> {
+    account.timezone.clone().or_else(|| {
+      account.proxy_pool_id.as_deref().and_then(|pid| {
+        store
+          .proxy_pools
+          .iter()
+          .find(|p| p.id == pid)
+          .and_then(|p| p.timezone.clone())
+      })
+    })
+  }
+
   fn resolve_account_effective_proxy(
     store: &AccountsStoreFile,
     account: &AccountRecord,
@@ -6895,7 +6910,7 @@ impl SessionManager {
     Ok(out)
   }
 
-  async fn sync_singbox_runtime(&self, app: &AppHandle) -> Result<(), String> {
+  pub async fn sync_singbox_runtime(&self, app: &AppHandle) -> Result<(), String> {
     #[cfg(any(desktop, target_os = "android"))]
     {
       let (pools, relay_proxy, accounts) = {
@@ -12023,8 +12038,9 @@ impl SessionManager {
         .ok_or_else(|| "未找到对应的小豆账号".to_string())?
         .clone();
       let proxy_url = Self::resolve_account_effective_proxy(&locked.store, &acc)?;
+      let timezone = Self::resolve_account_effective_timezone(&locked.store, &acc);
       let profile_dir = locked.app_data_dir.join("profiles").join(&uuid);
-      (proxy_url, acc.timezone.clone(), profile_dir, acc)
+      (proxy_url, timezone, profile_dir, acc)
     };
 
     #[cfg(desktop)]
@@ -18417,7 +18433,29 @@ impl SessionManager {
         (None, None)
       }
     };
-    #[cfg(not(desktop))]
+    #[cfg(target_os = "android")]
+    let (saved_path, download_id) = {
+      let mut out_path = None;
+      if let Ok(cache_dir) = app.path().app_cache_dir() {
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let tmp_file = cache_dir.join(&filename);
+        if std::fs::write(&tmp_file, bundle_json.as_bytes()).is_ok() {
+          if let Ok(saved) = tauri_plugin_account_session::save_file_to_downloads(
+            app,
+            &tmp_file.to_string_lossy(),
+            &filename,
+            Some("application/octet-stream"),
+          )
+          .await
+          {
+            out_path = Some(saved);
+          }
+          let _ = std::fs::remove_file(&tmp_file);
+        }
+      }
+      (out_path, None)
+    };
+    #[cfg(not(any(desktop, target_os = "android")))]
     let (saved_path, download_id) = {
       let _ = app;
       (None, None)
@@ -21883,7 +21921,7 @@ impl SessionManager {
           .ok_or_else(|| "账号不存在，已阻止加载".to_string())?;
         (
           Self::resolve_account_effective_proxy(&locked.store, account)?,
-          account.timezone.clone(),
+          Self::resolve_account_effective_timezone(&locked.store, account),
           spec,
         )
       };
@@ -21966,7 +22004,7 @@ impl SessionManager {
         .find(|account| account.provider_id == key.provider_id && account.uuid == key.uuid)
         .ok_or_else(|| "账号不存在，已阻止加载".to_string())?;
       let proxy_url = Self::resolve_account_effective_proxy(&locked.store, account)?;
-      let timezone = account.timezone.clone();
+      let timezone = Self::resolve_account_effective_timezone(&locked.store, account);
       let uuid = Uuid::parse_str(&key.uuid).map_err(|err| format!("非法 UUID: {err}"))?;
       let profile_dir = locked.app_data_dir.join("profiles").join(&key.uuid);
       (proxy_url, timezone, uuid, profile_dir, pending_url.unwrap_or(spec.info.entry_url))
@@ -22896,8 +22934,12 @@ impl SessionManager {
       (spec, target_entry_url)
     };
 
+    let effective_timezone = {
+      let locked = self.inner.lock().await;
+      Self::resolve_account_effective_timezone(&locked.store, &account)
+    };
     let timezone_init_script = Self::build_mobile_session_init_script(
-      account.timezone.as_deref(),
+      effective_timezone.as_deref(),
       self.auto_approve.load(Ordering::SeqCst),
     );
     let resolved_mobile_proxy = {
@@ -22917,7 +22959,7 @@ impl SessionManager {
       entry_url: target_entry_url,
       allowed_hosts: spec.allowed_hosts,
       proxy_url: resolved_mobile_proxy,
-      timezone: account.timezone.clone(),
+      timezone: effective_timezone,
       timezone_init_script,
       switch_seq: expected_seq,
       view_instance_id,
@@ -28367,7 +28409,49 @@ impl SessionManager {
     cache_file: String,
     suggested_name: Option<String>,
   ) -> Result<String, String> {
-    #[cfg(not(desktop))]
+    #[cfg(target_os = "android")]
+    {
+      let safe_cache = Self::validate_media_cache_filename(&cache_file)?.to_string();
+      let src_path = self.ensure_media_cache_file_local(app, &safe_cache).await?;
+      if !src_path.exists() {
+        return Err("缓存文件已被清理或不存在".to_string());
+      }
+      let ext = safe_cache
+        .rsplit_once('.')
+        .map(|(_, e)| e)
+        .unwrap_or("bin");
+      let desired_raw = suggested_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(safe_cache.as_str());
+      let mut clean_name = Self::sanitize_download_filename(desired_raw);
+      if !clean_name.contains('.') {
+        clean_name = format!("{clean_name}.{ext}");
+      }
+      let mime = match ext.to_ascii_lowercase().as_str() {
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+      };
+      return tauri_plugin_account_session::save_file_to_downloads(
+        app,
+        &src_path.to_string_lossy(),
+        &clean_name,
+        Some(mime),
+      )
+      .await;
+    }
+    #[cfg(not(any(desktop, target_os = "android")))]
     {
       let _ = (app, cache_file, suggested_name);
       Err("当前平台暂不支持保存到下载目录".to_string())
@@ -28420,6 +28504,107 @@ impl SessionManager {
       std::fs::copy(&src_path, &dest).map_err(|e| format!("保存文件失败: {e}"))?;
       let _ = platform::reveal_path_in_file_manager(&dest);
       Ok(dest.to_string_lossy().to_string())
+    }
+  }
+
+  pub async fn save_remote_media_to_downloads(
+    &self,
+    app: &AppHandle,
+    url: String,
+    suggested_name: Option<String>,
+  ) -> Result<String, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+      return Err("仅支持保存 http/https 媒体链接".to_string());
+    }
+    let client = reqwest::Client::builder()
+      .connect_timeout(std::time::Duration::from_secs(15))
+      .timeout(std::time::Duration::from_secs(120))
+      .build()
+      .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+    let resp = client
+      .get(trimmed)
+      .send()
+      .await
+      .map_err(|e| format!("下载媒体失败: {e}"))?;
+    if !resp.status().is_success() {
+      return Err(format!("媒体服务器返回异常状态 HTTP {}", resp.status().as_u16()));
+    }
+    let content_type = resp
+      .headers()
+      .get(reqwest::header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok())
+      .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+      .unwrap_or_default();
+    let bytes = resp
+      .bytes()
+      .await
+      .map_err(|e| format!("读取媒体数据失败: {e}"))?;
+    if bytes.is_empty() {
+      return Err("媒体文件为空".to_string());
+    }
+    let ext = match content_type.as_str() {
+      "video/mp4" => "mp4",
+      "video/webm" => "webm",
+      "video/quicktime" => "mov",
+      "image/png" => "png",
+      "image/jpeg" => "jpg",
+      "image/webp" => "webp",
+      "image/gif" => "gif",
+      "audio/mpeg" => "mp3",
+      "audio/mp4" => "m4a",
+      _ => "mp4",
+    };
+    let desired_raw = suggested_name
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .unwrap_or("video");
+    let mut clean_name = Self::sanitize_download_filename(desired_raw);
+    if !clean_name.contains('.') {
+      clean_name = format!("{clean_name}.{ext}");
+    }
+    #[cfg(target_os = "android")]
+    {
+      let tmp_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+      let _ = std::fs::create_dir_all(&tmp_dir);
+      let tmp_file = tmp_dir.join(format!("dl_{}_{}", now_ms(), clean_name));
+      std::fs::write(&tmp_file, &bytes).map_err(|e| format!("写入临时文件失败: {e}"))?;
+      let mime = if content_type.is_empty() { "video/mp4" } else { content_type.as_str() };
+      let res = tauri_plugin_account_session::save_file_to_downloads(
+        app,
+        &tmp_file.to_string_lossy(),
+        &clean_name,
+        Some(mime),
+      )
+      .await;
+      let _ = std::fs::remove_file(&tmp_file);
+      return res;
+    }
+    #[cfg(desktop)]
+    {
+      let dl_dir = app
+        .path()
+        .download_dir()
+        .ok()
+        .filter(|p| p.exists())
+        .or_else(|| app.path().desktop_dir().ok())
+        .ok_or_else(|| "无法定位下载目录".to_string())?;
+      let _ = std::fs::create_dir_all(&dl_dir);
+      let mut dest = dl_dir.join(&clean_name);
+      if dest.exists() {
+        let stem = dest.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+        let dest_ext = dest.extension().and_then(|s| s.to_str()).unwrap_or(ext);
+        dest = dl_dir.join(format!("{stem}-{}.{dest_ext}", now_ms() / 1000));
+      }
+      std::fs::write(&dest, &bytes).map_err(|e| format!("保存文件失败: {e}"))?;
+      let _ = platform::reveal_path_in_file_manager(&dest);
+      return Ok(dest.to_string_lossy().to_string());
+    }
+    #[cfg(not(any(desktop, target_os = "android")))]
+    {
+      let _ = (app, bytes, clean_name);
+      Err("当前平台暂不支持保存到下载目录".to_string())
     }
   }
 
@@ -28776,7 +28961,7 @@ impl SessionManager {
             .find(|p| p.agent_uid == aid)
             .map(|p| format!("https://cue.im/chat/{}", p.session_uid))
         });
-      (true, proxy, acc.timezone.clone(), spec.info.entry_url, bound)
+      (true, proxy, Self::resolve_account_effective_timezone(&locked.store, acc), spec.info.entry_url, bound)
     };
     if !enabled {
       return None;
@@ -29225,11 +29410,12 @@ impl SessionManager {
         }) {
           if let Some(spec) = resolve_provider(&acc.provider_id) {
             let proxy = Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten();
+            let tz = Self::resolve_account_effective_timezone(&locked.store, acc);
             picked.push((
               acc.provider_id.clone(),
               acc.uuid.clone(),
               acc.alias.clone(),
-              acc.timezone.clone(),
+              tz,
               proxy,
               spec.info.entry_url,
             ));

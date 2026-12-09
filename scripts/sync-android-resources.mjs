@@ -34,14 +34,23 @@ if (existsSync(buildGradlePath)) {
 
 const manifestPath = new URL("../src-tauri/gen/android/app/src/main/AndroidManifest.xml", import.meta.url);
 if (existsSync(manifestPath)) {
-  const manifest = readFileSync(manifestPath, "utf8");
+  let manifest = readFileSync(manifestPath, "utf8");
+  let changed = false;
   if (!/<application\b[^>]*android:extractNativeLibs/.test(manifest)) {
-    const updatedManifest = manifest.replace(
-      "<application",
-      '<application android:extractNativeLibs="true"',
-    );
-    if (updatedManifest !== manifest) {
-      writeFileSync(manifestPath, updatedManifest);
+    manifest = manifest.replace("<application", '<application android:extractNativeLibs="true"');
+    changed = true;
+  }
+  if (manifest.includes("android:windowSoftInputMode=")) {
+    const next = manifest.replace(/android:windowSoftInputMode="[^"]*"/g, 'android:windowSoftInputMode="adjustResize"');
+    if (next !== manifest) {
+      manifest = next;
+      changed = true;
     }
+  } else if (manifest.includes("<activity")) {
+    manifest = manifest.replace("<activity", '<activity android:windowSoftInputMode="adjustResize"');
+    changed = true;
+  }
+  if (changed) {
+    writeFileSync(manifestPath, manifest);
   }
 }

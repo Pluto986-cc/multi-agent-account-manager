@@ -110,254 +110,420 @@ pub fn build_timezone_override_init_js(timezone: &str) -> String {
   format!(
     r#"(() => {{
   const TZ = {tz_json};
-  if (!TZ || window.__maamTimezoneOverride === TZ) return;
-  const NativeDate = window.Date;
-  const NativeIntl = window.Intl;
-  if (!NativeDate || !NativeIntl || !NativeIntl.DateTimeFormat) return;
-  const NativeDTF = NativeIntl.DateTimeFormat;
-  try {{
-    new NativeDTF('en-US', {{ timeZone: TZ }});
-  }} catch (_) {{
-    return;
-  }}
-  window.__maamTimezoneOverride = TZ;
-
-  const nativeResolvedOptions = NativeDTF.prototype.resolvedOptions;
-  const nativeFormat = NativeDTF.prototype.format;
-  const nativeFormatToParts = NativeDTF.prototype.formatToParts;
-  const nativeValueOf = NativeDate.prototype.valueOf;
-  const nativeGetUTCFullYear = NativeDate.prototype.getUTCFullYear;
-  const nativeGetUTCMonth = NativeDate.prototype.getUTCMonth;
-  const nativeGetUTCDate = NativeDate.prototype.getUTCDate;
-  const nativeGetUTCDay = NativeDate.prototype.getUTCDay;
-  const nativeGetUTCHours = NativeDate.prototype.getUTCHours;
-  const nativeGetUTCMinutes = NativeDate.prototype.getUTCMinutes;
-  const nativeGetUTCSeconds = NativeDate.prototype.getUTCSeconds;
-  const nativeGetUTCMilliseconds = NativeDate.prototype.getUTCMilliseconds;
-  const nativeSetTime = NativeDate.prototype.setTime;
-  const nativeToLocaleString = NativeDate.prototype.toLocaleString;
-  const nativeToLocaleDateString = NativeDate.prototype.toLocaleDateString;
-  const nativeToLocaleTimeString = NativeDate.prototype.toLocaleTimeString;
-
-  const partsFmt = new NativeDTF('en-US', {{
-    timeZone: TZ,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23'
-  }});
-
-  let longNameFmt = null;
-  try {{
-    longNameFmt = new NativeDTF('en-US', {{ timeZone: TZ, timeZoneName: 'long' }});
-  }} catch (_) {{}}
-
-  const getOffsetMinutes = (ms) => {{
-    if (!Number.isFinite(ms)) return 0;
-    const parts = nativeFormatToParts.call(partsFmt, new NativeDate(ms));
-    let y = 1970, mo = 1, d = 1, h = 0, mi = 0, s = 0;
-    for (let i = 0; i < parts.length; i++) {{
-      const p = parts[i];
-      if (p.type === 'year') y = Number(p.value);
-      else if (p.type === 'month') mo = Number(p.value);
-      else if (p.type === 'day') d = Number(p.value);
-      else if (p.type === 'hour') h = Number(p.value) % 24;
-      else if (p.type === 'minute') mi = Number(p.value);
-      else if (p.type === 'second') s = Number(p.value);
+  const install = function __maamInstallTimezone(realm, isWorker) {{
+    if (!realm || !TZ || realm.__maamTimezoneOverride === TZ) return;
+    const NativeDate = realm.Date;
+    const NativeIntl = realm.Intl;
+    if (!NativeDate || !NativeIntl || !NativeIntl.DateTimeFormat) return;
+    const NativeDTF = NativeIntl.DateTimeFormat;
+    try {{
+      new NativeDTF('en-US', {{ timeZone: TZ }});
+    }} catch (_) {{
+      return;
     }}
-    const wallUtc = NativeDate.UTC(y, mo - 1, d, h, mi, s);
-    const realSec = Math.floor(ms / 1000) * 1000;
-    return Math.round((realSec - wallUtc) / 60000);
-  }};
+    realm.__maamTimezoneOverride = TZ;
 
-  const shiftedUtcDate = (dateObj) => {{
-    const ms = nativeValueOf.call(dateObj);
-    if (!Number.isFinite(ms)) return null;
-    const offsetMin = getOffsetMinutes(ms);
-    return new NativeDate(ms - offsetMin * 60000);
-  }};
+    const nativeResolvedOptions = NativeDTF.prototype.resolvedOptions;
+    const nativeFormat = NativeDTF.prototype.format;
+    const nativeFormatToParts = NativeDTF.prototype.formatToParts;
+    const nativeValueOf = NativeDate.prototype.valueOf;
+    const nativeDateParse = NativeDate.parse;
+    const nativeDateNow = NativeDate.now;
+    const nativeDateUTC = NativeDate.UTC;
+    const nativeGetUTCFullYear = NativeDate.prototype.getUTCFullYear;
+    const nativeGetUTCMonth = NativeDate.prototype.getUTCMonth;
+    const nativeGetUTCDate = NativeDate.prototype.getUTCDate;
+    const nativeGetUTCDay = NativeDate.prototype.getUTCDay;
+    const nativeGetUTCHours = NativeDate.prototype.getUTCHours;
+    const nativeGetUTCMinutes = NativeDate.prototype.getUTCMinutes;
+    const nativeGetUTCSeconds = NativeDate.prototype.getUTCSeconds;
+    const nativeGetUTCMilliseconds = NativeDate.prototype.getUTCMilliseconds;
+    const nativeSetTime = NativeDate.prototype.setTime;
+    const nativeToLocaleString = NativeDate.prototype.toLocaleString;
+    const nativeToLocaleDateString = NativeDate.prototype.toLocaleDateString;
+    const nativeToLocaleTimeString = NativeDate.prototype.toLocaleTimeString;
 
-  const injectTzOpt = (options) => {{
-    if (!options || typeof options !== 'object') return {{ timeZone: TZ }};
-    if (options.timeZone === undefined) return Object.assign({{}}, options, {{ timeZone: TZ }});
-    return options;
-  }};
-
-  const WrappedDTF = function DateTimeFormat(locales, options) {{
-    const nextOpts = injectTzOpt(options);
-    if (new.target) {{
-      return new NativeDTF(locales, nextOpts);
-    }}
-    return NativeDTF(locales, nextOpts);
-  }};
-  WrappedDTF.prototype = NativeDTF.prototype;
-  WrappedDTF.supportedLocalesOf = NativeDTF.supportedLocalesOf.bind(NativeDTF);
-  try {{
-    Object.defineProperty(NativeIntl, 'DateTimeFormat', {{
-      configurable: true,
-      writable: true,
-      value: WrappedDTF
+    const partsFmt = new NativeDTF('en-US', {{
+      timeZone: TZ,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
     }});
-  }} catch (_) {{}}
 
-  const pad2 = (n) => (n < 10 ? '0' + n : String(n));
-  const pad4 = (n) => {{
-    const sign = n < 0 ? '-' : '';
-    const abs = String(Math.abs(n)).padStart(4, '0');
-    return sign + abs;
-  }};
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    let longNameFmt = null;
+    try {{
+      longNameFmt = new NativeDTF('en-US', {{ timeZone: TZ, timeZoneName: 'long' }});
+    }} catch (_) {{}}
 
-  const formatGmtSuffix = (ms) => {{
-    const offsetMin = getOffsetMinutes(ms);
-    const west = offsetMin;
-    const total = Math.abs(west);
-    const hh = pad2(Math.floor(total / 60));
-    const mm = pad2(total % 60);
-    const sign = west <= 0 ? '+' : '-';
-    let tzLabel = TZ;
-    if (longNameFmt) {{
+    const getOffsetMinutes = (ms) => {{
+      if (!Number.isFinite(ms)) return 0;
+      const parts = nativeFormatToParts.call(partsFmt, new NativeDate(ms));
+      let y = 1970, mo = 1, d = 1, h = 0, mi = 0, s = 0;
+      for (let i = 0; i < parts.length; i++) {{
+        const p = parts[i];
+        if (p.type === 'year') y = Number(p.value);
+        else if (p.type === 'month') mo = Number(p.value);
+        else if (p.type === 'day') d = Number(p.value);
+        else if (p.type === 'hour') h = Number(p.value) % 24;
+        else if (p.type === 'minute') mi = Number(p.value);
+        else if (p.type === 'second') s = Number(p.value);
+      }}
+      const wallUtc = nativeDateUTC(y, mo - 1, d, h, mi, s);
+      const realSec = Math.floor(ms / 1000) * 1000;
+      return Math.round((realSec - wallUtc) / 60000);
+    }};
+
+    const wallToUtcMs = (y, m, d, h, mi, sec, msPart) => {{
+      const guess = nativeDateUTC(y, m, d, h, mi, sec, msPart);
+      if (!Number.isFinite(guess)) return NaN;
+      const off1 = getOffsetMinutes(guess);
+      const utc1 = guess + off1 * 60000;
+      const off2 = getOffsetMinutes(utc1);
+      return guess + off2 * 60000;
+    }};
+
+    const parseLocalStringInTz = (str) => {{
+      const trimmed = String(str).trim();
+      const parsedMs = nativeDateParse.call(NativeDate, trimmed);
+      if (!Number.isFinite(parsedMs)) return parsedMs;
+      // Preserve explicit offsets / UTC / GMT and date-only ISO strings (YYYY-MM-DD is UTC by spec)
+      if (/(?:Z|GMT|UTC|[+-]\d{{2}}:?\d{{2}})\s*$/i.test(trimmed)) return parsedMs;
+      if (/^\d{{4}}(?:-\d{{2}}(?:-\d{{2}})?)?$/.test(trimmed)) return parsedMs;
+      // Only shift when a time component or non-ISO local format is present
+      const d = new NativeDate(parsedMs);
+      return wallToUtcMs(
+        d.getFullYear ? NativeDate.prototype.getFullYear.call(d) : d.getUTCFullYear(),
+        NativeDate.prototype.getMonth.call(d),
+        NativeDate.prototype.getDate.call(d),
+        NativeDate.prototype.getHours.call(d),
+        NativeDate.prototype.getMinutes.call(d),
+        NativeDate.prototype.getSeconds.call(d),
+        NativeDate.prototype.getMilliseconds.call(d)
+      );
+    }};
+
+    const shiftedUtcDate = (dateObj) => {{
+      const ms = nativeValueOf.call(dateObj);
+      if (!Number.isFinite(ms)) return null;
+      const offsetMin = getOffsetMinutes(ms);
+      return new NativeDate(ms - offsetMin * 60000);
+    }};
+
+    const injectTzOpt = (options) => {{
+      if (!options || typeof options !== 'object') return {{ timeZone: TZ }};
+      if (options.timeZone === undefined) return Object.assign({{}}, options, {{ timeZone: TZ }});
+      return options;
+    }};
+
+    const WrappedDTF = function DateTimeFormat(locales, options) {{
+      const nextOpts = injectTzOpt(options);
+      if (new.target) {{
+        return new NativeDTF(locales, nextOpts);
+      }}
+      return NativeDTF(locales, nextOpts);
+    }};
+    WrappedDTF.prototype = NativeDTF.prototype;
+    WrappedDTF.supportedLocalesOf = NativeDTF.supportedLocalesOf.bind(NativeDTF);
+    try {{
+      Object.defineProperty(NativeIntl, 'DateTimeFormat', {{
+        configurable: true,
+        writable: true,
+        value: WrappedDTF
+      }});
+    }} catch (_) {{}}
+
+    const pad2 = (n) => (n < 10 ? '0' + n : String(n));
+    const pad4 = (n) => {{
+      const sign = n < 0 ? '-' : '';
+      const abs = String(Math.abs(n)).padStart(4, '0');
+      return sign + abs;
+    }};
+    const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    const formatGmtSuffix = (ms) => {{
+      const offsetMin = getOffsetMinutes(ms);
+      const west = offsetMin;
+      const total = Math.abs(west);
+      const hh = pad2(Math.floor(total / 60));
+      const mm = pad2(total % 60);
+      const sign = west <= 0 ? '+' : '-';
+      let tzLabel = TZ;
+      if (longNameFmt) {{
+        try {{
+          const ps = nativeFormatToParts.call(longNameFmt, new NativeDate(ms));
+          const tn = ps.find((x) => x.type === 'timeZoneName');
+          if (tn && tn.value) tzLabel = tn.value;
+        }} catch (_) {{}}
+      }}
+      return 'GMT' + sign + hh + mm + ' (' + tzLabel + ')';
+    }};
+
+    // Capture native local getters before overriding prototype (used by parseLocalStringInTz)
+    const nativeOrigGetFullYear = NativeDate.prototype.getFullYear;
+    const nativeOrigGetMonth = NativeDate.prototype.getMonth;
+    const nativeOrigGetDate = NativeDate.prototype.getDate;
+    const nativeOrigGetHours = NativeDate.prototype.getHours;
+    const nativeOrigGetMinutes = NativeDate.prototype.getMinutes;
+    const nativeOrigGetSeconds = NativeDate.prototype.getSeconds;
+    const nativeOrigGetMilliseconds = NativeDate.prototype.getMilliseconds;
+    const parseLocalInTz = (str) => {{
+      const trimmed = String(str).trim();
+      const parsedMs = nativeDateParse.call(NativeDate, trimmed);
+      if (!Number.isFinite(parsedMs)) return parsedMs;
+      if (/(?:Z|GMT|UTC|[+-]\d{{2}}:?\d{{2}})\s*$/i.test(trimmed)) return parsedMs;
+      if (/^\d{{4}}(?:-\d{{2}}(?:-\d{{2}})?)?$/.test(trimmed)) return parsedMs;
+      const d = new NativeDate(parsedMs);
+      return wallToUtcMs(
+        nativeOrigGetFullYear.call(d),
+        nativeOrigGetMonth.call(d),
+        nativeOrigGetDate.call(d),
+        nativeOrigGetHours.call(d),
+        nativeOrigGetMinutes.call(d),
+        nativeOrigGetSeconds.call(d),
+        nativeOrigGetMilliseconds.call(d)
+      );
+    }};
+
+    const dp = NativeDate.prototype;
+    dp.getTimezoneOffset = function () {{
+      const ms = nativeValueOf.call(this);
+      if (!Number.isFinite(ms)) return NaN;
+      return getOffsetMinutes(ms);
+    }};
+    dp.getFullYear = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCFullYear.call(s) : NaN; }};
+    dp.getMonth = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMonth.call(s) : NaN; }};
+    dp.getDate = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCDate.call(s) : NaN; }};
+    dp.getDay = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCDay.call(s) : NaN; }};
+    dp.getHours = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCHours.call(s) : NaN; }};
+    dp.getMinutes = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMinutes.call(s) : NaN; }};
+    dp.getSeconds = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCSeconds.call(s) : NaN; }};
+    dp.getMilliseconds = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMilliseconds.call(s) : NaN; }};
+
+    const applyWallUpdate = (targetDate, y, m, d, h, mi, sec, msPart) => {{
+      const ms = wallToUtcMs(y, m, d, h, mi, sec, msPart);
+      return nativeSetTime.call(targetDate, ms);
+    }};
+    dp.setFullYear = function (y, m, d) {{
+      const s = shiftedUtcDate(this);
+      if (!s) return NaN;
+      return applyWallUpdate(
+        this,
+        y,
+        m === undefined ? nativeGetUTCMonth.call(s) : m,
+        d === undefined ? nativeGetUTCDate.call(s) : d,
+        nativeGetUTCHours.call(s),
+        nativeGetUTCMinutes.call(s),
+        nativeGetUTCSeconds.call(s),
+        nativeGetUTCMilliseconds.call(s)
+      );
+    }};
+    dp.setMonth = function (m, d) {{
+      const s = shiftedUtcDate(this);
+      if (!s) return NaN;
+      return applyWallUpdate(
+        this,
+        nativeGetUTCFullYear.call(s),
+        m,
+        d === undefined ? nativeGetUTCDate.call(s) : d,
+        nativeGetUTCHours.call(s),
+        nativeGetUTCMinutes.call(s),
+        nativeGetUTCSeconds.call(s),
+        nativeGetUTCMilliseconds.call(s)
+      );
+    }};
+    dp.setDate = function (d) {{
+      const s = shiftedUtcDate(this);
+      if (!s) return NaN;
+      return applyWallUpdate(
+        this,
+        nativeGetUTCFullYear.call(s),
+        nativeGetUTCMonth.call(s),
+        d,
+        nativeGetUTCHours.call(s),
+        nativeGetUTCMinutes.call(s),
+        nativeGetUTCSeconds.call(s),
+        nativeGetUTCMilliseconds.call(s)
+      );
+    }};
+    dp.setHours = function (h, mi, sec, msPart) {{
+      const s = shiftedUtcDate(this);
+      if (!s) return NaN;
+      return applyWallUpdate(
+        this,
+        nativeGetUTCFullYear.call(s),
+        nativeGetUTCMonth.call(s),
+        nativeGetUTCDate.call(s),
+        h,
+        mi === undefined ? nativeGetUTCMinutes.call(s) : mi,
+        sec === undefined ? nativeGetUTCSeconds.call(s) : sec,
+        msPart === undefined ? nativeGetUTCMilliseconds.call(s) : msPart
+      );
+    }};
+    dp.setMinutes = function (mi, sec, msPart) {{
+      const s = shiftedUtcDate(this);
+      if (!s) return NaN;
+      return applyWallUpdate(
+        this,
+        nativeGetUTCFullYear.call(s),
+        nativeGetUTCMonth.call(s),
+        nativeGetUTCDate.call(s),
+        nativeGetUTCHours.call(s),
+        mi,
+        sec === undefined ? nativeGetUTCSeconds.call(s) : sec,
+        msPart === undefined ? nativeGetUTCMilliseconds.call(s) : msPart
+      );
+    }};
+
+    dp.toDateString = function () {{
+      const s = shiftedUtcDate(this);
+      if (!s) return 'Invalid Date';
+      return WEEKDAYS[nativeGetUTCDay.call(s)] + ' ' + MONTHS[nativeGetUTCMonth.call(s)] + ' ' + pad2(nativeGetUTCDate.call(s)) + ' ' + pad4(nativeGetUTCFullYear.call(s));
+    }};
+    dp.toTimeString = function () {{
+      const ms = nativeValueOf.call(this);
+      const s = shiftedUtcDate(this);
+      if (!s || !Number.isFinite(ms)) return 'Invalid Date';
+      return pad2(nativeGetUTCHours.call(s)) + ':' + pad2(nativeGetUTCMinutes.call(s)) + ':' + pad2(nativeGetUTCSeconds.call(s)) + ' ' + formatGmtSuffix(ms);
+    }};
+    dp.toString = function () {{
+      const s = shiftedUtcDate(this);
+      if (!s) return 'Invalid Date';
+      return dp.toDateString.call(this) + ' ' + dp.toTimeString.call(this);
+    }};
+    dp.toLocaleString = function (locales, options) {{
+      return nativeToLocaleString.call(this, locales, injectTzOpt(options));
+    }};
+    dp.toLocaleDateString = function (locales, options) {{
+      return nativeToLocaleDateString.call(this, locales, injectTzOpt(options));
+    }};
+    dp.toLocaleTimeString = function (locales, options) {{
+      return nativeToLocaleTimeString.call(this, locales, injectTzOpt(options));
+    }};
+
+    // Wrap Date constructor & Date.parse
+    const WrappedDate = function Date(year, month, day, hour, minute, second, ms) {{
+      if (!new.target) {{
+        return new NativeDate(nativeDateNow()).toString();
+      }}
+      const argc = arguments.length;
+      if (argc === 0) return new NativeDate();
+      if (argc === 1) {{
+        if (typeof year === 'string') return new NativeDate(parseLocalInTz(year));
+        return new NativeDate(year);
+      }}
+      const y = Number(year);
+      const m = Number(month);
+      const d = argc >= 3 ? Number(day) : 1;
+      const h = argc >= 4 ? Number(hour) : 0;
+      const mi = argc >= 5 ? Number(minute) : 0;
+      const sec = argc >= 6 ? Number(second) : 0;
+      const msp = argc >= 7 ? Number(ms) : 0;
+      return new NativeDate(wallToUtcMs(y, m, d, h, mi, sec, msp));
+    }};
+    WrappedDate.prototype = NativeDate.prototype;
+    WrappedDate.now = nativeDateNow;
+    WrappedDate.UTC = nativeDateUTC;
+    WrappedDate.parse = function parse(str) {{
+      return parseLocalInTz(str);
+    }};
+    try {{
+      Object.defineProperty(NativeDate.prototype, 'constructor', {{
+        configurable: true,
+        writable: true,
+        value: WrappedDate
+      }});
+      Object.defineProperty(realm, 'Date', {{
+        configurable: true,
+        writable: true,
+        value: WrappedDate
+      }});
+    }} catch (_) {{}}
+
+    // Override Temporal.Now if supported by WebView
+    try {{
+      if (realm.Temporal && realm.Temporal.Now) {{
+        const tNow = realm.Temporal.Now;
+        if (typeof tNow.timeZoneId === 'function') {{
+          tNow.timeZoneId = () => TZ;
+        }}
+        for (const fnName of ['plainDateTimeISO', 'zonedDateTimeISO', 'plainDateISO', 'plainTimeISO']) {{
+          if (typeof tNow[fnName] === 'function') {{
+            const origFn = tNow[fnName].bind(tNow);
+            tNow[fnName] = (tz) => origFn(tz === undefined ? TZ : tz);
+          }}
+        }}
+      }}
+    }} catch (_) {{}}
+
+    const _origResolved = nativeResolvedOptions;
+    if (typeof _origResolved === 'function') {{
+      NativeDTF.prototype.resolvedOptions = function () {{
+        return _origResolved.call(this);
+      }};
+    }}
+
+    if (!isWorker) {{
+      // Inject into same-origin / about:blank iframes created dynamically
       try {{
-        const ps = nativeFormatToParts.call(longNameFmt, new NativeDate(ms));
-        const tn = ps.find((x) => x.type === 'timeZoneName');
-        if (tn && tn.value) tzLabel = tn.value;
+        const iframeProto = realm.HTMLIFrameElement && realm.HTMLIFrameElement.prototype;
+        const cwDesc = iframeProto && Object.getOwnPropertyDescriptor(iframeProto, 'contentWindow');
+        if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable) {{
+          Object.defineProperty(iframeProto, 'contentWindow', {{
+            configurable: true,
+            get: function () {{
+              const cw = cwDesc.get.call(this);
+              try {{
+                if (cw && cw.Date && cw.__maamTimezoneOverride !== TZ) {{
+                  install(cw, false);
+                }}
+              }} catch (_) {{}}
+              return cw;
+            }}
+          }});
+        }}
+      }} catch (_) {{}}
+
+      // Inject into Web Workers / Module Workers via bootstrap Blob wrapper
+      try {{
+        if (typeof realm.Worker === 'function' && realm.Blob && realm.URL && typeof realm.URL.createObjectURL === 'function') {{
+          const NativeWorker = realm.Worker;
+          const workerPrelude = 'const TZ=' + JSON.stringify(TZ) + ';(' + install.toString() + ')(self,true);\n';
+          const WrappedWorker = function Worker(scriptURL, options) {{
+            if (!new.target) return NativeWorker(scriptURL, options);
+            try {{
+              const rawUrl = String(scriptURL);
+              const absUrl = new realm.URL(rawUrl, realm.location ? realm.location.href : undefined).href;
+              const isModule = options && options.type === 'module';
+              const loader = isModule
+                ? 'import ' + JSON.stringify(absUrl) + ';'
+                : 'importScripts(' + JSON.stringify(absUrl) + ');';
+              const blob = new realm.Blob([workerPrelude + loader], {{ type: 'application/javascript' }});
+              const blobUrl = realm.URL.createObjectURL(blob);
+              return new NativeWorker(blobUrl, options);
+            }} catch (_) {{
+              return new NativeWorker(scriptURL, options);
+            }}
+          }};
+          WrappedWorker.prototype = NativeWorker.prototype;
+          Object.defineProperty(realm, 'Worker', {{
+            configurable: true,
+            writable: true,
+            value: WrappedWorker
+          }});
+        }}
       }} catch (_) {{}}
     }}
-    return 'GMT' + sign + hh + mm + ' (' + tzLabel + ')';
+    void nativeFormat;
+    void parseLocalStringInTz;
   }};
-
-  const dp = NativeDate.prototype;
-  dp.getTimezoneOffset = function () {{
-    const ms = nativeValueOf.call(this);
-    if (!Number.isFinite(ms)) return NaN;
-    return getOffsetMinutes(ms);
-  }};
-  dp.getFullYear = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCFullYear.call(s) : NaN; }};
-  dp.getMonth = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMonth.call(s) : NaN; }};
-  dp.getDate = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCDate.call(s) : NaN; }};
-  dp.getDay = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCDay.call(s) : NaN; }};
-  dp.getHours = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCHours.call(s) : NaN; }};
-  dp.getMinutes = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMinutes.call(s) : NaN; }};
-  dp.getSeconds = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCSeconds.call(s) : NaN; }};
-  dp.getMilliseconds = function () {{ const s = shiftedUtcDate(this); return s ? nativeGetUTCMilliseconds.call(s) : NaN; }};
-
-  const applyWallUpdate = (targetDate, y, m, d, h, mi, sec, msPart) => {{
-    const guess = NativeDate.UTC(y, m, d, h, mi, sec, msPart);
-    if (!Number.isFinite(guess)) return nativeSetTime.call(targetDate, NaN);
-    const off1 = getOffsetMinutes(guess);
-    const utc1 = guess + off1 * 60000;
-    const off2 = getOffsetMinutes(utc1);
-    return nativeSetTime.call(targetDate, guess + off2 * 60000);
-  }};
-  dp.setFullYear = function (y, m, d) {{
-    const s = shiftedUtcDate(this);
-    if (!s) return NaN;
-    return applyWallUpdate(
-      this,
-      y,
-      m === undefined ? nativeGetUTCMonth.call(s) : m,
-      d === undefined ? nativeGetUTCDate.call(s) : d,
-      nativeGetUTCHours.call(s),
-      nativeGetUTCMinutes.call(s),
-      nativeGetUTCSeconds.call(s),
-      nativeGetUTCMilliseconds.call(s)
-    );
-  }};
-  dp.setMonth = function (m, d) {{
-    const s = shiftedUtcDate(this);
-    if (!s) return NaN;
-    return applyWallUpdate(
-      this,
-      nativeGetUTCFullYear.call(s),
-      m,
-      d === undefined ? nativeGetUTCDate.call(s) : d,
-      nativeGetUTCHours.call(s),
-      nativeGetUTCMinutes.call(s),
-      nativeGetUTCSeconds.call(s),
-      nativeGetUTCMilliseconds.call(s)
-    );
-  }};
-  dp.setDate = function (d) {{
-    const s = shiftedUtcDate(this);
-    if (!s) return NaN;
-    return applyWallUpdate(
-      this,
-      nativeGetUTCFullYear.call(s),
-      nativeGetUTCMonth.call(s),
-      d,
-      nativeGetUTCHours.call(s),
-      nativeGetUTCMinutes.call(s),
-      nativeGetUTCSeconds.call(s),
-      nativeGetUTCMilliseconds.call(s)
-    );
-  }};
-  dp.setHours = function (h, mi, sec, msPart) {{
-    const s = shiftedUtcDate(this);
-    if (!s) return NaN;
-    return applyWallUpdate(
-      this,
-      nativeGetUTCFullYear.call(s),
-      nativeGetUTCMonth.call(s),
-      nativeGetUTCDate.call(s),
-      h,
-      mi === undefined ? nativeGetUTCMinutes.call(s) : mi,
-      sec === undefined ? nativeGetUTCSeconds.call(s) : sec,
-      msPart === undefined ? nativeGetUTCMilliseconds.call(s) : msPart
-    );
-  }};
-  dp.setMinutes = function (mi, sec, msPart) {{
-    const s = shiftedUtcDate(this);
-    if (!s) return NaN;
-    return applyWallUpdate(
-      this,
-      nativeGetUTCFullYear.call(s),
-      nativeGetUTCMonth.call(s),
-      nativeGetUTCDate.call(s),
-      nativeGetUTCHours.call(s),
-      mi,
-      sec === undefined ? nativeGetUTCSeconds.call(s) : sec,
-      msPart === undefined ? nativeGetUTCMilliseconds.call(s) : msPart
-    );
-  }};
-
-  dp.toDateString = function () {{
-    const s = shiftedUtcDate(this);
-    if (!s) return 'Invalid Date';
-    return WEEKDAYS[nativeGetUTCDay.call(s)] + ' ' + MONTHS[nativeGetUTCMonth.call(s)] + ' ' + pad2(nativeGetUTCDate.call(s)) + ' ' + pad4(nativeGetUTCFullYear.call(s));
-  }};
-  dp.toTimeString = function () {{
-    const ms = nativeValueOf.call(this);
-    const s = shiftedUtcDate(this);
-    if (!s || !Number.isFinite(ms)) return 'Invalid Date';
-    return pad2(nativeGetUTCHours.call(s)) + ':' + pad2(nativeGetUTCMinutes.call(s)) + ':' + pad2(nativeGetUTCSeconds.call(s)) + ' ' + formatGmtSuffix(ms);
-  }};
-  dp.toString = function () {{
-    const s = shiftedUtcDate(this);
-    if (!s) return 'Invalid Date';
-    return dp.toDateString.call(this) + ' ' + dp.toTimeString.call(this);
-  }};
-  dp.toLocaleString = function (locales, options) {{
-    return nativeToLocaleString.call(this, locales, injectTzOpt(options));
-  }};
-  dp.toLocaleDateString = function (locales, options) {{
-    return nativeToLocaleDateString.call(this, locales, injectTzOpt(options));
-  }};
-  dp.toLocaleTimeString = function (locales, options) {{
-    return nativeToLocaleTimeString.call(this, locales, injectTzOpt(options));
-  }};
-
-  const _origResolved = nativeResolvedOptions;
-  if (typeof _origResolved === 'function') {{
-    NativeDTF.prototype.resolvedOptions = function () {{
-      return _origResolved.call(this);
-    }};
-  }}
-  void nativeFormat;
-}})();"#
+  install(window, false);
+}})();"#,
+    tz_json = tz_json
   )
 }
 
